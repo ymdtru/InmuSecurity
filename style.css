@@ -50,3 +50,17 @@ button:focus-visible{outline:2px solid #1a73e8;outline-offset:2px}
 #done button{border:1px solid #ccc;background:#f9f9f9;border-radius:3px;padding:8px 24px}
 @keyframes stroke{from{stroke-dashoffset:60}}
 @media(prefers-reduced-motion:reduce){#done svg,.check.ok span{animation:none}.tile b{transition:none}}
+
+/* ご案内ポップアップ */
+#notice{position:fixed;inset:0;z-index:10;display:flex;align-items:center;justify-content:center;background:#fff9}
+#notice[hidden]{display:none!important}
+#notice-box{width:min(360px,calc(100vw - 24px));background:#fff;border:1px solid #ccc;box-shadow:0 0 6px 2px #0002}
+#notice-box header{background:#4a90e2;color:#fff;padding:16px 20px;font-size:16px;font-weight:bold}
+.notice-body{padding:18px 20px;font-size:14px;line-height:1.7}
+.notice-body p{margin-bottom:14px}
+.notice-body p:last-child{margin-bottom:0}
+.notice-body a{color:#1a73e8;text-decoration:none;font-weight:bold}
+.notice-body a:hover{text-decoration:underline}
+#notice-box footer{display:flex;justify-content:flex-end;border-top:1px solid #dfdfdf;padding:10px 12px}
+#notice-ok{min-width:100px;height:40px;border:0;border-radius:2px;background:#1a73e8;color:#fff;font-weight:bold;font-size:14px}
+#notice-ok:hover{background:#1765cc}

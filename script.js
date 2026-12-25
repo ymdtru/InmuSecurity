@@ -188,7 +188,13 @@ $("again").onclick = () => {
   $("check").className = "check";
   $("check").setAttribute("aria-checked", "false");
 };
+$("notice-ok").onclick = () => { $("notice").hidden = true; };
 addEventListener("resize", place);
-addEventListener("keydown", e => e.key === "Escape" && !$("layer").hidden && close());
+addEventListener("keydown", e => {
+  if (e.key === "Escape") {
+    if (!$("notice").hidden) $("notice").hidden = true;
+    else if (!$("layer").hidden) close();
+  }
+});
 for (const type of ["contextmenu", "dragstart"])
   $("grid").addEventListener(type, e => e.preventDefault());
