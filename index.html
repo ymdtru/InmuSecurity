@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>InmuSecurity</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main id="gate">
+  <div class="anchor" id="anchor">
+    <button id="check" class="check" role="checkbox" aria-checked="false" aria-labelledby="label"><span></span></button>
+    <span id="label">私はロボットではありません</span>
+    <div class="brand">
+      <svg viewBox="0 0 720 720" role="img" aria-label="現代アート先輩をモチーフにしたInmuSecurityロゴ" xmlns="http://www.w3.org/2000/svg">
+        <path d="M0 0H360V720H0Z" fill="#979f9b"/>
+        <path d="M360 0H720V720H360Z" fill="#c9bfb6"/>
+        <path d="M360 360L720 540V720H0V540Z" fill="#3e343f"/>
+        <circle cx="360" cy="360" r="180" fill="#a1736b"/>
+      </svg>
+      <b>InmuSecurity</b>
+    </div>
+  </div>
+  <p id="status" class="status" role="alert"></p>
+</main>
+
+<div id="layer" hidden>
+  <div id="backdrop"></div>
+  <section id="popup" role="dialog" aria-modal="true" aria-label="画像認証">
+    <header>次の画像をすべて選択してください:<strong id="target"></strong><span id="hint"></span></header>
+    <div id="grid"></div>
+    <p id="error" role="alert"></p>
+    <footer>
+      <button id="reload" title="別の画像に更新" aria-label="別の画像に更新">↻</button>
+      <button id="verify">スキップ</button>
+    </footer>
+  </section>
+</div>
+
+<main id="done" hidden>
+  <svg viewBox="0 0 52 52" aria-hidden="true"><path d="M8 27l12 12 24-26"/></svg>
+  <h1>認証が完了しました</h1>
+  <button id="again">もう一度</button>
+</main>
+
+<script src="config.js"></script>
+<script src="script.js"></script>
+</body>
+</html>
