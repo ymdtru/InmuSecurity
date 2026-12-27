@@ -6,7 +6,7 @@ main{min-height:100vh;display:flex;flex-direction:column;align-items:center;just
 #title-screen{padding:24px;background:#f7f8fa}
 .title-card{width:min(440px,100%);padding:30px 26px;background:#fff;border:1px solid #ddd;border-radius:8px;box-shadow:0 3px 14px #0000000d;text-align:center}
 .title-logo{width:76px;height:76px;margin:0 auto 12px}.title-logo svg{width:100%;height:100%}
-.title-card h1{font-size:27px;letter-spacing:.2px}.title-sub{font-size:9px;letter-spacing:2px;color:#777;margin-top:4px}
+.title-card h1{font-size:27px;letter-spacing:.2px}
 .title-description{font-size:13px;color:#666;margin:8px 0 24px}
 .mode-list{display:grid;gap:10px;text-align:left}
 .mode-button{position:relative;width:100%;padding:15px 42px 15px 16px;border:1px solid #d5d5d5;border-radius:5px;background:#fff;color:#222;text-align:left;transition:background .15s,border-color .15s}
@@ -25,7 +25,7 @@ main{min-height:100vh;display:flex;flex-direction:column;align-items:center;just
 .setup-note{margin:16px 0 12px}
 .primary-button{width:100%;padding:11px;border:0;border-radius:4px;background:#1a73e8;color:#fff;font-weight:bold}
 .primary-button:disabled{background:#9bbce8;cursor:not-allowed}
-.empty-ranking{margin-top:20px;padding:28px 12px;text-align:center;background:#f7f8fa;color:#777;font-size:13px;border-radius:5px}
+.empty-ranking{margin:0;padding:28px 12px;text-align:center;background:#f7f8fa;color:#777;font-size:13px;border-radius:5px;min-height:120px;display:flex;align-items:center;justify-content:center}
 .anchor{width:302px;height:76px;display:flex;align-items:center;gap:10px;padding:0 10px 0 12px;background:#f9f9f9;border:1px solid #d3d3d3;border-radius:3px;box-shadow:0 0 4px 1px #0001;font-size:14px}
 #label{flex:1;font-size:13px;white-space:nowrap}
 .check{width:28px;height:28px;flex:none;padding:0;background:#fff;border:2px solid #c1c1c1;border-radius:2px;position:relative;transition:border-radius .2s,transform .2s}
@@ -76,20 +76,11 @@ button:focus-visible{outline:2px solid #1a73e8;outline-offset:2px}
 
 /* Time attack and online ranking */
 .form-error{color:#c62828!important;font-size:13px!important;min-height:20px;margin-top:8px}
-.time-card{width:min(520px,calc(100% - 28px))}
-.time-topline{display:flex;justify-content:space-between;align-items:center;font-size:12px;color:#666}
+.time-shell{width:min(440px,calc(100% - 28px))}
+.time-topline{display:flex;justify-content:space-between;align-items:center;font-size:12px;color:#666;margin-bottom:4px}
 .time-topline .back-button{font-size:12px}
-.time-card h1{margin-top:18px}
-.time-instruction{margin-top:10px}
-.time-target{font-size:25px;text-align:center;margin:12px 0 16px;overflow-wrap:anywhere}
-.time-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
-.time-tile{position:relative;aspect-ratio:1;border:2px solid #ddd;border-radius:3px;padding:0;background:#eee center/cover no-repeat;overflow:hidden}
-.time-tile.selected{border:4px solid #1a73e8}
-.time-tile.selected::after{content:"✓";position:absolute;top:4px;left:4px;width:26px;height:26px;border-radius:50%;background:#1a73e8;color:#fff;font:bold 17px/26px sans-serif;text-align:center}
-.time-tile:disabled{opacity:.65;cursor:default}
-#time-submit{margin-top:12px}
-.secondary-button{width:100%;margin-top:9px;padding:10px;border:1px solid #ccc;border-radius:4px;background:#fafafa;color:#222;font-weight:bold}
-.ranking-list{margin-top:18px}
+.time-shell-note{font-size:13px;color:#666;margin-top:12px;line-height:1.6}
+.ranking-list{margin-top:18px;min-height:200px}
 .ranking-row{display:grid;grid-template-columns:42px minmax(0,1fr) auto;gap:8px;align-items:center;padding:11px 8px;border-bottom:1px solid #e5e5e5;font-size:13px}
 .ranking-rank{font-weight:bold;color:#666;text-align:center}
 .ranking-name{overflow-wrap:anywhere}
@@ -100,4 +91,5 @@ button:focus-visible{outline:2px solid #1a73e8;outline-offset:2px}
 .result-time{font-size:34px!important;font-weight:bold;color:#222!important;font-variant-numeric:tabular-nums;margin:5px 0 12px}
 .result-penalty{font-size:12px!important}
 .result-rank-status{margin:14px 0 20px!important}
-@media(max-width:480px){.time-target{font-size:22px}.result-time{font-size:29px!important}}
+.secondary-button{width:100%;margin-top:9px;padding:10px;border:1px solid #ccc;border-radius:4px;background:#fafafa;color:#222;font-weight:bold}
+@media(max-width:480px){.result-time{font-size:29px!important}}
