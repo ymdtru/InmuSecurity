@@ -7,6 +7,7 @@ const rand = (min, max) => min + (Math.random() * (max - min + 1) | 0);
 let categories = null;
 let game = null;
 let lastName = "";
+let timeModeActive = false;
 
 function showScreen(id) {
   for (const screen of ["title-screen", "time-setup", "ranking-screen", "time-game", "time-result", "gate", "done"])
@@ -14,6 +15,7 @@ function showScreen(id) {
 }
 function returnToTitle() {
   close();
+  timeModeActive = false;
   showScreen("title-screen");
 }
 
@@ -64,6 +66,7 @@ async function newChallenge(message = "") {
   $("grid").replaceChildren(...picks.map(makeTile));
   $("grid").classList.remove("busy");
   $("reload").disabled = false;
+  $("reload").hidden = false;
   updateButton();
   place();
 }
@@ -85,6 +88,15 @@ async function clickTile(el) {
   const g = game;
   if (!g || el.classList.contains("gone")) return;
   $("error").textContent = "";
+  if (timeModeActive) {
+    el.setAttribute("aria-pressed", el.classList.toggle("selected"));
+    const id = el.data.id;
+    if (el.classList.contains("selected")) timeState.selected.add(id);
+    else timeState.selected.delete(id);
+    $("verify").disabled = false;
+    $("verify").textContent = "確認";
+    return;
+  }
   if (!g.dynamic) {
     el.setAttribute("aria-pressed", el.classList.toggle("selected"));
     return updateButton();
@@ -110,12 +122,13 @@ function pickUnused() {
   return shuffle(unused.length ? unused : others)[0];
 }
 function updateButton() {
-  if (!game) return;
+  if (!game || timeModeActive) return;
   const touched = $("grid").querySelector(".selected");
   $("verify").textContent = game.dynamic || touched ? "確認" : "スキップ";
   $("verify").disabled = game.pending > 0;
 }
 function verify() {
+  if (timeModeActive) return submitTimeAnswer();
   if (!game) return;
   const tiles = [...$("grid").children];
   const selected = t => t.classList.contains("selected");
@@ -160,12 +173,22 @@ function close() {
   game = null;
   $("layer").hidden = true;
   $("check").className = "check";
+  $("reload").hidden = false;
 }
 function place() {
   if ($("layer").hidden) return;
-  const p = $("popup"), r = $("anchor").getBoundingClientRect();
+  const p = $("popup");
   p.removeAttribute("style");
   p.className = "";
+  // Time attack has no anchor; always center the popup
+  if (timeModeActive || $("gate").hidden) {
+    $("layer").classList.add("center");
+    p.className = "center";
+    const h = p.offsetHeight;
+    p.style.setProperty("--s", Math.min(1, (innerWidth - 8) / 400, (innerHeight - 8) / h));
+    return;
+  }
+  const r = $("anchor").getBoundingClientRect();
   const h = p.offsetHeight, roomy = innerWidth - r.right > 420 && innerHeight > h + 16;
   $("layer").classList.toggle("center", !roomy);
   if (roomy) {
@@ -202,7 +225,7 @@ function formatTime(ms) {
   const millis = ms % 1000;
   return `${String(minutes).padStart(2,"0")}:${String(seconds).padStart(2,"0")}.${String(millis).padStart(3,"0")}`;
 }
-function renderTimeQuestion(data, message = "") {
+async function renderTimeQuestion(data, message = "") {
   timeState.challengeId = data.challenge_id;
   timeState.question = data.question;
   timeState.total = data.total || 10;
@@ -210,29 +233,31 @@ function renderTimeQuestion(data, message = "") {
   timeState.selected = new Set();
   timeState.busy = false;
   $("time-progress").textContent = `第${timeState.question}問 / 全${timeState.total}問`;
-  $("time-target").textContent = data.target;
   $("time-feedback").textContent = message;
-  const grid = $("time-grid");
-  grid.replaceChildren(...timeState.tiles.map((tile, index) => {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = "time-tile";
-    button.setAttribute("aria-label", `画像${index + 1}`);
-    button.setAttribute("aria-pressed", "false");
-    button.style.backgroundImage = `url("${new URL(tile.image_url, API_ORIGIN).href}")`;
-    button.addEventListener("click", () => {
-      if (timeState.busy) return;
-      if (timeState.selected.has(tile.id)) timeState.selected.delete(tile.id);
-      else timeState.selected.add(tile.id);
-      const selected = timeState.selected.has(tile.id);
-      button.classList.toggle("selected", selected);
-      button.setAttribute("aria-pressed", String(selected));
-      $("time-submit").disabled = false;
-    });
-    return button;
+  $("error").textContent = message;
+
+  const picks = timeState.tiles.map(tile => ({
+    url: new URL(tile.image_url, API_ORIGIN).href,
+    correct: false,
+    id: tile.id
   }));
-  $("time-submit").disabled = false;
-  $("time-submit").textContent = "回答する";
+  await Promise.all(picks.map(p => preload(p.url)));
+
+  game = { dynamic: false, pending: 0 };
+  $("target").textContent = data.target;
+  $("hint").textContent = "該当するものをすべて選んでから[確認]をクリックします。";
+  $("grid").replaceChildren(...picks.map((p, i) => {
+    const el = makeTile(p, i);
+    el.data = p;
+    return el;
+  }));
+  $("grid").classList.remove("busy");
+  $("reload").hidden = true;
+  $("reload").disabled = true;
+  $("verify").textContent = "確認";
+  $("verify").disabled = false;
+  $("layer").hidden = false;
+  place();
 }
 async function startTimeAttack() {
   $("time-start").disabled = true;
@@ -244,8 +269,9 @@ async function startTimeAttack() {
       body: JSON.stringify({ player_id: identity.player_id, nickname: $("nickname").value })
     });
     timeState.sessionId = started.session_id;
-    renderTimeQuestion(started);
+    timeModeActive = true;
     showScreen("time-game");
+    await renderTimeQuestion(started);
   } catch (error) {
     console.error(error);
     $("time-setup-error").textContent = "開始できませんでした: " + error.message;
@@ -256,9 +282,9 @@ async function startTimeAttack() {
 async function submitTimeAnswer() {
   if (timeState.busy) return;
   timeState.busy = true;
-  $("time-submit").disabled = true;
-  $("time-submit").textContent = "判定中…";
-  for (const tile of $("time-grid").children) tile.disabled = true;
+  $("verify").disabled = true;
+  $("verify").textContent = "判定中…";
+  $("grid").classList.add("busy");
   try {
     const result = await api("/answer", {
       method: "POST",
@@ -269,10 +295,12 @@ async function submitTimeAnswer() {
       })
     });
     if (result.result === "retry") {
-      renderTimeQuestion(result, "不正解です。3秒加算されました。同じ問題に再挑戦してください。");
+      await renderTimeQuestion(result, "不正解です。3秒加算されました。同じ問題に再挑戦してください。");
     } else if (result.result === "next") {
-      renderTimeQuestion(result);
+      await renderTimeQuestion(result);
     } else if (result.result === "finished") {
+      close();
+      timeModeActive = false;
       $("result-time").textContent = formatTime(result.time_ms);
       $("result-penalty").textContent = `ミスによる加算時間：${formatTime(result.penalty_ms)}`;
       $("result-rank-status").textContent = "ランキングに記録を送信しました。";
@@ -283,10 +311,11 @@ async function submitTimeAnswer() {
   } catch (error) {
     console.error(error);
     timeState.busy = false;
+    $("error").textContent = "回答を送信できませんでした: " + error.message;
     $("time-feedback").textContent = "回答を送信できませんでした: " + error.message;
-    $("time-submit").disabled = false;
-    $("time-submit").textContent = "もう一度送信";
-    for (const tile of $("time-grid").children) tile.disabled = false;
+    $("verify").disabled = false;
+    $("verify").textContent = "確認";
+    $("grid").classList.remove("busy");
   }
 }
 async function loadRanking() {
@@ -310,14 +339,13 @@ async function loadRanking() {
     }));
   } catch (error) {
     console.error(error);
-    $("ranking-list").replaceChildren();
+    $("ranking-list").replaceChildren(Object.assign(document.createElement("p"), { className: "empty-ranking", textContent: "読み込みに失敗しました。" }));
     $("ranking-error").textContent = "ランキングを取得できませんでした: " + error.message;
   }
 }
 
 $("time-start").onclick = startTimeAttack;
-$("time-submit").onclick = submitTimeAnswer;
-$("time-quit").onclick = returnToTitle;
+$("time-quit").onclick = () => { close(); timeModeActive = false; returnToTitle(); };
 $("ranking-mode").addEventListener("click", () => { showScreen("ranking-screen"); loadRanking(); });
 $("ranking-refresh").onclick = loadRanking;
 $("result-ranking").onclick = () => { showScreen("ranking-screen"); loadRanking(); };
@@ -329,7 +357,10 @@ $("return-title").onclick = $("done-title").onclick = returnToTitle;
 $("check").onclick = open;
 $("verify").onclick = verify;
 $("reload").onclick = () => newChallenge();
-$("backdrop").onclick = close;
+$("backdrop").onclick = () => {
+  if (timeModeActive) return; // タイムアタック中は背景クリックで閉じない
+  close();
+};
 $("again").onclick = () => {
   $("done").hidden = true;
   $("gate").hidden = false;
@@ -341,7 +372,7 @@ addEventListener("resize", place);
 addEventListener("keydown", e => {
   if (e.key === "Escape") {
     if (!$("notice").hidden) $("notice").hidden = true;
-    else if (!$("layer").hidden) close();
+    else if (!$("layer").hidden && !timeModeActive) close();
   }
 });
 for (const type of ["contextmenu", "dragstart"])
