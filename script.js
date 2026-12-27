@@ -8,6 +8,7 @@ let categories = null;
 let game = null;
 let lastName = "";
 let timeModeActive = false;
+let timeAttackPending = false;
 
 function showScreen(id) {
   for (const screen of ["title-screen", "time-setup", "ranking-screen", "time-game", "time-result", "gate", "done"])
@@ -16,9 +17,17 @@ function showScreen(id) {
 function returnToTitle() {
   close();
   timeModeActive = false;
+  timeAttackPending = false;
   timeState.running = false;
   timeState.prefetch = null;
+  resetGate();
   showScreen("title-screen");
+}
+function resetGate() {
+  const check = $("check");
+  check.className = "check";
+  check.setAttribute("aria-checked", "false");
+  $("status").textContent = "";
 }
 
 async function load() {
@@ -40,7 +49,6 @@ const preload = url => new Promise(done => {
   img.onload = img.onerror = done;
   img.src = url;
 });
-/** Fire-and-forget image warm-up; never blocks gameplay. */
 function warmImages(urls) {
   for (const url of urls) {
     const img = new Image();
@@ -157,9 +165,15 @@ async function succeed() {
   await sleep(1100);
   showScreen("done");
 }
+
 async function open() {
   const check = $("check");
   if (check.className !== "check") return;
+
+  if (timeAttackPending) {
+    return beginTimeAttackFromGate();
+  }
+
   check.className = "check loading";
   $("status").textContent = "";
   try {
@@ -175,6 +189,52 @@ async function open() {
     check.className = "check";
   }
 }
+
+async function beginTimeAttackFromGate() {
+  const check = $("check");
+  check.className = "check loading";
+  $("status").textContent = "準備中…";
+  try {
+    const loadPromise = categories ? Promise.resolve(categories) : load();
+    const [list] = await Promise.all([
+      loadPromise,
+      (async () => {
+        for (let n = 3; n >= 1; n--) {
+          $("status").textContent = `${n}…`;
+          await sleep(1000);
+        }
+        $("status").textContent = "スタート！";
+        await sleep(350);
+      })()
+    ]);
+    categories = list;
+
+    timeAttackPending = false;
+    timeState.running = true;
+    timeState.question = 1;
+    timeState.total = TOTAL_QUESTIONS;
+    timeState.penaltyMs = 0;
+    timeState.startTime = 0;
+    timeState.timerStarted = false;
+    timeState.lastName = "";
+    timeState.busy = false;
+    timeState.prefetch = null;
+    timeModeActive = true;
+
+    check.className = "check";
+    $("status").textContent = "";
+    showScreen("time-game");
+    showTimeChallenge(buildChallenge(""));
+  } catch (e) {
+    console.error(e);
+    timeAttackPending = false;
+    timeModeActive = false;
+    timeState.running = false;
+    check.className = "check";
+    $("status").textContent = "開始できませんでした: " + e.message;
+  }
+}
+
 function close() {
   game = null;
   $("layer").hidden = true;
@@ -205,7 +265,6 @@ function place() {
   }
 }
 
-// ---------- Time attack (client-side) ----------
 const API_ORIGIN = "https://honobono-shrine.ykdm44.com";
 const API_BASE = API_ORIGIN + "/InmuSecurity/api";
 const TOTAL_QUESTIONS = 10;
@@ -220,7 +279,6 @@ function getPlayerId() {
   }
   return id;
 }
-
 function getNickname() {
   const raw = ($("nickname").value || "").trim();
   return raw || "名無し先輩";
@@ -282,10 +340,6 @@ function schedulePrefetch() {
   warmImages(next.picks.map(p => p.url));
 }
 
-/**
- * タイムアタック問題を即表示。
- * 画像の読み込み完了は待たない。タイマーは初回表示時のみ開始。
- */
 function showTimeChallenge(challenge, message = "") {
   timeState.busy = false;
   timeState.currentPicks = challenge.picks;
@@ -315,33 +369,12 @@ function showTimeChallenge(challenge, message = "") {
   schedulePrefetch();
 }
 
-async function startTimeAttack() {
-  $("time-start").disabled = true;
-  $("time-setup-error").textContent = "画像一覧を読み込んでいます…";
-  try {
-    if (!categories) categories = await load();
-    timeState.running = true;
-    timeState.question = 1;
-    timeState.total = TOTAL_QUESTIONS;
-    timeState.penaltyMs = 0;
-    timeState.startTime = 0;
-    timeState.timerStarted = false;
-    timeState.lastName = "";
-    timeState.busy = false;
-    timeState.prefetch = null;
-    timeModeActive = true;
-    showScreen("time-game");
-    $("time-setup-error").textContent = "";
-    const challenge = buildChallenge("");
-    showTimeChallenge(challenge);
-  } catch (error) {
-    console.error(error);
-    timeModeActive = false;
-    timeState.running = false;
-    $("time-setup-error").textContent = "開始できませんでした: " + error.message;
-  } finally {
-    $("time-start").disabled = false;
-  }
+function startTimeAttack() {
+  $("time-setup-error").textContent = "";
+  timeAttackPending = true;
+  timeModeActive = false;
+  resetGate();
+  showScreen("gate");
 }
 
 function submitTimeAnswer() {
@@ -444,15 +477,30 @@ async function loadRanking() {
 }
 
 $("time-start").onclick = startTimeAttack;
-$("time-quit").onclick = () => { close(); timeModeActive = false; timeState.running = false; timeState.prefetch = null; returnToTitle(); };
+$("time-quit").onclick = () => {
+  close();
+  timeModeActive = false;
+  timeAttackPending = false;
+  timeState.running = false;
+  timeState.prefetch = null;
+  returnToTitle();
+};
 $("ranking-mode").addEventListener("click", () => { showScreen("ranking-screen"); loadRanking(); });
 $("ranking-refresh").onclick = loadRanking;
 $("result-ranking").onclick = () => { showScreen("ranking-screen"); loadRanking(); };
 $("result-title").onclick = returnToTitle;
-$("normal-mode").onclick = () => showScreen("gate");
+$("normal-mode").onclick = () => {
+  timeAttackPending = false;
+  resetGate();
+  showScreen("gate");
+};
 $("time-mode").onclick = () => showScreen("time-setup");
 $("time-back").onclick = $("ranking-back").onclick = returnToTitle;
-$("return-title").onclick = $("done-title").onclick = returnToTitle;
+$("return-title").onclick = () => {
+  timeAttackPending = false;
+  returnToTitle();
+};
+$("done-title").onclick = returnToTitle;
 $("check").onclick = open;
 $("verify").onclick = verify;
 $("reload").onclick = () => newChallenge();
@@ -463,8 +511,7 @@ $("backdrop").onclick = () => {
 $("again").onclick = () => {
   $("done").hidden = true;
   $("gate").hidden = false;
-  $("check").className = "check";
-  $("check").setAttribute("aria-checked", "false");
+  resetGate();
 };
 $("notice-ok").onclick = () => { $("notice").hidden = true; };
 addEventListener("resize", place);
