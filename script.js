@@ -5,8 +5,17 @@ const shuffle = a => { for (let i = a.length - 1; i > 0; i--) { const j = Math.r
 const rand = (min, max) => min + (Math.random() * (max - min + 1) | 0);
 
 let categories = null;
-let game = null;   // 現在の問題
+let game = null;
 let lastName = "";
+
+function showScreen(id) {
+  for (const screen of ["title-screen", "time-setup", "ranking-screen", "time-game", "time-result", "gate", "done"])
+    $(screen).hidden = screen !== id;
+}
+function returnToTitle() {
+  close();
+  showScreen("title-screen");
+}
 
 async function load() {
   const res = await fetch(new URL("images.json", base()), { cache: "no-store" });
@@ -22,8 +31,6 @@ async function load() {
   return list;
 }
 const base = () => new URL(CONFIG.base, location.href);
-
-// 読み込めない画像があってもタイルは表示する
 const preload = url => new Promise(done => {
   const img = new Image();
   img.onload = img.onerror = done;
@@ -60,7 +67,6 @@ async function newChallenge(message = "") {
   updateButton();
   place();
 }
-
 function makeTile(data, i) {
   const el = document.createElement("button");
   el.className = "tile";
@@ -75,16 +81,14 @@ function setImage(el, { url, correct }) {
   el.data = { url, correct };
   el.firstChild.style.backgroundImage = `url("${url}")`;
 }
-
 async function clickTile(el) {
   const g = game;
-  if (el.classList.contains("gone")) return;
+  if (!g || el.classList.contains("gone")) return;
   $("error").textContent = "";
   if (!g.dynamic) {
     el.setAttribute("aria-pressed", el.classList.toggle("selected"));
     return updateButton();
   }
-  // 動的モード: 押したタイルは正誤に関係なく入れ替わる。ハズレは記録して確認時に判定
   if (!el.data.correct) g.mistake = true;
   el.classList.add("gone");
   g.pending++;
@@ -105,14 +109,14 @@ function pickUnused() {
   const unused = others.filter(u => !shown.includes(u));
   return shuffle(unused.length ? unused : others)[0];
 }
-
 function updateButton() {
+  if (!game) return;
   const touched = $("grid").querySelector(".selected");
   $("verify").textContent = game.dynamic || touched ? "確認" : "スキップ";
   $("verify").disabled = game.pending > 0;
 }
-
 function verify() {
+  if (!game) return;
   const tiles = [...$("grid").children];
   const selected = t => t.classList.contains("selected");
   const wrong = game.mistake || tiles.some(t => selected(t) && !t.data.correct);
@@ -124,7 +128,6 @@ function verify() {
   }
   succeed();
 }
-
 async function succeed() {
   close();
   const check = $("check");
@@ -133,10 +136,8 @@ async function succeed() {
   check.className = "check ok";
   check.setAttribute("aria-checked", "true");
   await sleep(1100);
-  $("gate").hidden = true;
-  $("done").hidden = false;
+  showScreen("done");
 }
-
 async function open() {
   const check = $("check");
   if (check.className !== "check") return;
@@ -152,16 +153,14 @@ async function open() {
     console.error(e);
     close();
     $("status").textContent = "読み込めませんでした。もう一度チェックしてください。";
+    check.className = "check";
   }
 }
-
 function close() {
   game = null;
   $("layer").hidden = true;
   $("check").className = "check";
 }
-
-// PCはチェックボックスの右横、狭い画面は中央に表示(はみ出す場合は縮小)
 function place() {
   if ($("layer").hidden) return;
   const p = $("popup"), r = $("anchor").getBoundingClientRect();
@@ -178,6 +177,155 @@ function place() {
   }
 }
 
+// Time attack API integration
+const API_ORIGIN = "https://honobono-shrine.ykdm44.com";
+const API_BASE = API_ORIGIN + "/InmuSecurity/api";
+let timeState = { sessionId: "", challengeId: "", question: 1, total: 10, tiles: [], selected: new Set(), busy: false };
+
+async function api(path, options = {}) {
+  const headers = { ...(options.headers || {}) };
+  if (options.body && !headers["Content-Type"]) headers["Content-Type"] = "application/json";
+  const response = await fetch(API_BASE + path, {
+    ...options,
+    headers,
+    cache: "no-store"
+  });
+  let data;
+  try { data = await response.json(); }
+  catch { throw new Error("サーバーから正しい応答を受け取れませんでした。"); }
+  if (!response.ok) throw new Error(data.error || `通信エラー (${response.status})`);
+  return data;
+}
+function formatTime(ms) {
+  const minutes = Math.floor(ms / 60000);
+  const seconds = Math.floor(ms / 1000) % 60;
+  const millis = ms % 1000;
+  return `${String(minutes).padStart(2,"0")}:${String(seconds).padStart(2,"0")}.${String(millis).padStart(3,"0")}`;
+}
+function renderTimeQuestion(data, message = "") {
+  timeState.challengeId = data.challenge_id;
+  timeState.question = data.question;
+  timeState.total = data.total || 10;
+  timeState.tiles = data.tiles || [];
+  timeState.selected = new Set();
+  timeState.busy = false;
+  $("time-progress").textContent = `第${timeState.question}問 / 全${timeState.total}問`;
+  $("time-target").textContent = data.target;
+  $("time-feedback").textContent = message;
+  const grid = $("time-grid");
+  grid.replaceChildren(...timeState.tiles.map((tile, index) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "time-tile";
+    button.setAttribute("aria-label", `画像${index + 1}`);
+    button.setAttribute("aria-pressed", "false");
+    button.style.backgroundImage = `url("${new URL(tile.image_url, API_ORIGIN).href}")`;
+    button.addEventListener("click", () => {
+      if (timeState.busy) return;
+      if (timeState.selected.has(tile.id)) timeState.selected.delete(tile.id);
+      else timeState.selected.add(tile.id);
+      const selected = timeState.selected.has(tile.id);
+      button.classList.toggle("selected", selected);
+      button.setAttribute("aria-pressed", String(selected));
+      $("time-submit").disabled = false;
+    });
+    return button;
+  }));
+  $("time-submit").disabled = false;
+  $("time-submit").textContent = "回答する";
+}
+async function startTimeAttack() {
+  $("time-start").disabled = true;
+  $("time-setup-error").textContent = "サーバーに接続しています…";
+  try {
+    const identity = await api("/identity", { method: "POST", body: "{}" });
+    const started = await api("/start", {
+      method: "POST",
+      body: JSON.stringify({ player_id: identity.player_id, nickname: $("nickname").value })
+    });
+    timeState.sessionId = started.session_id;
+    renderTimeQuestion(started);
+    showScreen("time-game");
+  } catch (error) {
+    console.error(error);
+    $("time-setup-error").textContent = "開始できませんでした: " + error.message;
+  } finally {
+    $("time-start").disabled = false;
+  }
+}
+async function submitTimeAnswer() {
+  if (timeState.busy) return;
+  timeState.busy = true;
+  $("time-submit").disabled = true;
+  $("time-submit").textContent = "判定中…";
+  for (const tile of $("time-grid").children) tile.disabled = true;
+  try {
+    const result = await api("/answer", {
+      method: "POST",
+      body: JSON.stringify({
+        session_id: timeState.sessionId,
+        challenge_id: timeState.challengeId,
+        selected: [...timeState.selected]
+      })
+    });
+    if (result.result === "retry") {
+      renderTimeQuestion(result, "不正解です。3秒加算されました。同じ問題に再挑戦してください。");
+    } else if (result.result === "next") {
+      renderTimeQuestion(result);
+    } else if (result.result === "finished") {
+      $("result-time").textContent = formatTime(result.time_ms);
+      $("result-penalty").textContent = `ミスによる加算時間：${formatTime(result.penalty_ms)}`;
+      $("result-rank-status").textContent = "ランキングに記録を送信しました。";
+      showScreen("time-result");
+    } else {
+      throw new Error("予期しない回答結果です。");
+    }
+  } catch (error) {
+    console.error(error);
+    timeState.busy = false;
+    $("time-feedback").textContent = "回答を送信できませんでした: " + error.message;
+    $("time-submit").disabled = false;
+    $("time-submit").textContent = "もう一度送信";
+    for (const tile of $("time-grid").children) tile.disabled = false;
+  }
+}
+async function loadRanking() {
+  $("ranking-error").textContent = "";
+  $("ranking-list").replaceChildren(Object.assign(document.createElement("p"), { className: "empty-ranking", textContent: "読み込み中…" }));
+  try {
+    const data = await api("/ranking", { headers: {} });
+    const rows = data.ranking || [];
+    if (!rows.length) {
+      $("ranking-list").replaceChildren(Object.assign(document.createElement("p"), { className: "empty-ranking", textContent: "まだ記録がありません。" }));
+      return;
+    }
+    $("ranking-list").replaceChildren(...rows.map(row => {
+      const item = document.createElement("div");
+      item.className = "ranking-row";
+      const rank = document.createElement("span"); rank.className = "ranking-rank"; rank.textContent = row.rank;
+      const name = document.createElement("span"); name.className = "ranking-name"; name.textContent = row.nickname;
+      const time = document.createElement("span"); time.className = "ranking-time"; time.textContent = formatTime(row.time_ms);
+      item.append(rank, name, time);
+      return item;
+    }));
+  } catch (error) {
+    console.error(error);
+    $("ranking-list").replaceChildren();
+    $("ranking-error").textContent = "ランキングを取得できませんでした: " + error.message;
+  }
+}
+
+$("time-start").onclick = startTimeAttack;
+$("time-submit").onclick = submitTimeAnswer;
+$("time-quit").onclick = returnToTitle;
+$("ranking-mode").addEventListener("click", () => { showScreen("ranking-screen"); loadRanking(); });
+$("ranking-refresh").onclick = loadRanking;
+$("result-ranking").onclick = () => { showScreen("ranking-screen"); loadRanking(); };
+$("result-title").onclick = returnToTitle;
+$("normal-mode").onclick = () => showScreen("gate");
+$("time-mode").onclick = () => showScreen("time-setup");
+$("time-back").onclick = $("ranking-back").onclick = returnToTitle;
+$("return-title").onclick = $("done-title").onclick = returnToTitle;
 $("check").onclick = open;
 $("verify").onclick = verify;
 $("reload").onclick = () => newChallenge();

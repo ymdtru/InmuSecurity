@@ -10,7 +10,7 @@ for d in sorted(p for p in root.iterdir() if p.is_dir() and not p.name.startswit
     images = sorted(f.name for f in d.iterdir() if f.suffix.lower() in EXT)
     if not images:
         continue
-    title = d / "title.txt"  # 任意: お題の表示名
+    title = d / "title.txt"
     name = title.read_text(encoding="utf-8-sig").strip() if title.exists() else ""
     cats.append({"folder": d.name, "name": name or d.name, "images": images})
 tmp = root / "images.json.tmp"
