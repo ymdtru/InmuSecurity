@@ -16,6 +16,8 @@ function showScreen(id) {
 function returnToTitle() {
   close();
   timeModeActive = false;
+  timeState.running = false;
+  timeState.prefetch = null;
   showScreen("title-screen");
 }
 
@@ -38,6 +40,13 @@ const preload = url => new Promise(done => {
   img.onload = img.onerror = done;
   img.src = url;
 });
+/** Fire-and-forget image warm-up; never blocks gameplay. */
+function warmImages(urls) {
+  for (const url of urls) {
+    const img = new Image();
+    img.src = url;
+  }
+}
 
 async function newChallenge(message = "") {
   const token = {};
@@ -90,9 +99,6 @@ async function clickTile(el) {
   $("error").textContent = "";
   if (timeModeActive) {
     el.setAttribute("aria-pressed", el.classList.toggle("selected"));
-    const id = el.data.id;
-    if (el.classList.contains("selected")) timeState.selected.add(id);
-    else timeState.selected.delete(id);
     $("verify").disabled = false;
     $("verify").textContent = "確認";
     return;
@@ -180,7 +186,6 @@ function place() {
   const p = $("popup");
   p.removeAttribute("style");
   p.className = "";
-  // Time attack has no anchor; always center the popup
   if (timeModeActive || $("gate").hidden) {
     $("layer").classList.add("center");
     p.className = "center";
@@ -200,10 +205,39 @@ function place() {
   }
 }
 
-// Time attack API integration
+// ---------- Time attack (client-side) ----------
 const API_ORIGIN = "https://honobono-shrine.ykdm44.com";
 const API_BASE = API_ORIGIN + "/InmuSecurity/api";
-let timeState = { sessionId: "", challengeId: "", question: 1, total: 10, tiles: [], selected: new Set(), busy: false };
+const TOTAL_QUESTIONS = 10;
+const PENALTY_MS = 3000;
+const PLAYER_ID_KEY = "inmu_player_id";
+
+function getPlayerId() {
+  let id = localStorage.getItem(PLAYER_ID_KEY);
+  if (!id) {
+    id = crypto.randomUUID();
+    localStorage.setItem(PLAYER_ID_KEY, id);
+  }
+  return id;
+}
+
+function getNickname() {
+  const raw = ($("nickname").value || "").trim();
+  return raw || "名無し先輩";
+}
+
+let timeState = {
+  running: false,
+  question: 1,
+  total: TOTAL_QUESTIONS,
+  penaltyMs: 0,
+  startTime: 0,
+  timerStarted: false,
+  lastName: "",
+  currentPicks: null,
+  busy: false,
+  prefetch: null
+};
 
 async function api(path, options = {}) {
   const headers = { ...(options.headers || {}) };
@@ -219,110 +253,175 @@ async function api(path, options = {}) {
   if (!response.ok) throw new Error(data.error || `通信エラー (${response.status})`);
   return data;
 }
+
 function formatTime(ms) {
   const minutes = Math.floor(ms / 60000);
   const seconds = Math.floor(ms / 1000) % 60;
   const millis = ms % 1000;
-  return `${String(minutes).padStart(2,"0")}:${String(seconds).padStart(2,"0")}.${String(millis).padStart(3,"0")}`;
+  return `${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}.${String(millis).padStart(3, "0")}`;
 }
-async function renderTimeQuestion(data, message = "") {
-  timeState.challengeId = data.challenge_id;
-  timeState.question = data.question;
-  timeState.total = data.total || 10;
-  timeState.tiles = data.tiles || [];
-  timeState.selected = new Set();
+
+function buildChallenge(avoidName) {
+  const target = shuffle(categories.filter(c => c.name !== avoidName))[0] || categories[0];
+  const good = shuffle([...target.urls]);
+  const bad = shuffle(categories.filter(c => c !== target).flatMap(c => c.urls));
+  const count = Math.min(good.length, Math.max(rand(2, 4), 9 - bad.length));
+  const picks = good.splice(0, count).map(url => ({ url, correct: true }));
+  for (let i = 0; picks.length < 9; i++) picks.push({ url: bad[i % bad.length], correct: false });
+  shuffle(picks);
+  return { name: target.name, picks };
+}
+
+function schedulePrefetch() {
+  if (!timeState.running || timeState.question >= timeState.total) {
+    timeState.prefetch = null;
+    return;
+  }
+  const next = buildChallenge(timeState.lastName);
+  timeState.prefetch = next;
+  warmImages(next.picks.map(p => p.url));
+}
+
+/**
+ * タイムアタック問題を即表示。
+ * 画像の読み込み完了は待たない。タイマーは初回表示時のみ開始。
+ */
+function showTimeChallenge(challenge, message = "") {
   timeState.busy = false;
+  timeState.currentPicks = challenge.picks;
+  timeState.lastName = challenge.name;
+
   $("time-progress").textContent = `第${timeState.question}問 / 全${timeState.total}問`;
   $("time-feedback").textContent = message;
   $("error").textContent = message;
 
-  const picks = timeState.tiles.map(tile => ({
-    url: new URL(tile.image_url, API_ORIGIN).href,
-    correct: false,
-    id: tile.id
-  }));
-  await Promise.all(picks.map(p => preload(p.url)));
-
   game = { dynamic: false, pending: 0 };
-  $("target").textContent = data.target;
+  $("target").textContent = challenge.name;
   $("hint").textContent = "該当するものをすべて選んでから[確認]をクリックします。";
-  $("grid").replaceChildren(...picks.map((p, i) => {
-    const el = makeTile(p, i);
-    el.data = p;
-    return el;
-  }));
-  $("grid").classList.remove("busy");
   $("reload").hidden = true;
   $("reload").disabled = true;
+  $("grid").replaceChildren(...challenge.picks.map((p, i) => makeTile(p, i)));
+  $("grid").classList.remove("busy");
   $("verify").textContent = "確認";
   $("verify").disabled = false;
   $("layer").hidden = false;
   place();
+
+  if (!timeState.timerStarted) {
+    timeState.startTime = performance.now();
+    timeState.timerStarted = true;
+  }
+
+  schedulePrefetch();
 }
+
 async function startTimeAttack() {
   $("time-start").disabled = true;
-  $("time-setup-error").textContent = "サーバーに接続しています…";
+  $("time-setup-error").textContent = "画像一覧を読み込んでいます…";
   try {
-    const identity = await api("/identity", { method: "POST", body: "{}" });
-    const started = await api("/start", {
-      method: "POST",
-      body: JSON.stringify({ player_id: identity.player_id, nickname: $("nickname").value })
-    });
-    timeState.sessionId = started.session_id;
+    if (!categories) categories = await load();
+    timeState.running = true;
+    timeState.question = 1;
+    timeState.total = TOTAL_QUESTIONS;
+    timeState.penaltyMs = 0;
+    timeState.startTime = 0;
+    timeState.timerStarted = false;
+    timeState.lastName = "";
+    timeState.busy = false;
+    timeState.prefetch = null;
     timeModeActive = true;
     showScreen("time-game");
-    await renderTimeQuestion(started);
+    $("time-setup-error").textContent = "";
+    const challenge = buildChallenge("");
+    showTimeChallenge(challenge);
   } catch (error) {
     console.error(error);
+    timeModeActive = false;
+    timeState.running = false;
     $("time-setup-error").textContent = "開始できませんでした: " + error.message;
   } finally {
     $("time-start").disabled = false;
   }
 }
-async function submitTimeAnswer() {
-  if (timeState.busy) return;
+
+function submitTimeAnswer() {
+  if (!timeModeActive || timeState.busy || !timeState.currentPicks) return;
   timeState.busy = true;
   $("verify").disabled = true;
   $("verify").textContent = "判定中…";
   $("grid").classList.add("busy");
+
+  const tiles = [...$("grid").children];
+  const selected = t => t.classList.contains("selected");
+  const wrong = tiles.some(t => selected(t) && !t.data.correct);
+  const missed = tiles.some(t => t.data.correct && !selected(t));
+
+  if (wrong || missed) {
+    timeState.penaltyMs += PENALTY_MS;
+    const msg = wrong
+      ? "不正解です。3秒加算されました。同じ問題に再挑戦してください。"
+      : "該当する画像をすべて選択してください。";
+    const retry = {
+      name: timeState.lastName,
+      picks: timeState.currentPicks.map(p => ({ url: p.url, correct: p.correct }))
+    };
+    showTimeChallenge(retry, msg);
+    return;
+  }
+
+  if (timeState.question >= timeState.total) {
+    finishTimeAttack();
+    return;
+  }
+  timeState.question++;
+  let next = timeState.prefetch;
+  timeState.prefetch = null;
+  if (!next || next.name === timeState.lastName) {
+    next = buildChallenge(timeState.lastName);
+  }
+  showTimeChallenge(next);
+}
+
+async function finishTimeAttack() {
+  const elapsed = timeState.timerStarted
+    ? Math.round(performance.now() - timeState.startTime)
+    : 0;
+  const totalMs = elapsed + timeState.penaltyMs;
+  close();
+  timeModeActive = false;
+  timeState.running = false;
+  timeState.prefetch = null;
+
+  $("result-time").textContent = formatTime(totalMs);
+  $("result-penalty").textContent = `ミスによる加算時間：${formatTime(timeState.penaltyMs)}`;
+  $("result-rank-status").textContent = "ランキングに記録を送信しています…";
+  showScreen("time-result");
+
   try {
-    const result = await api("/answer", {
+    const data = await api("/ranking", {
       method: "POST",
       body: JSON.stringify({
-        session_id: timeState.sessionId,
-        challenge_id: timeState.challengeId,
-        selected: [...timeState.selected]
+        player_id: getPlayerId(),
+        nickname: getNickname(),
+        time_ms: totalMs
       })
     });
-    if (result.result === "retry") {
-      await renderTimeQuestion(result, "不正解です。3秒加算されました。同じ問題に再挑戦してください。");
-    } else if (result.result === "next") {
-      await renderTimeQuestion(result);
-    } else if (result.result === "finished") {
-      close();
-      timeModeActive = false;
-      $("result-time").textContent = formatTime(result.time_ms);
-      $("result-penalty").textContent = `ミスによる加算時間：${formatTime(result.penalty_ms)}`;
-      $("result-rank-status").textContent = "ランキングに記録を送信しました。";
-      showScreen("time-result");
+    if (data.rank != null) {
+      $("result-rank-status").textContent = `ランキングに記録しました（${data.rank}位）。`;
     } else {
-      throw new Error("予期しない回答結果です。");
+      $("result-rank-status").textContent = "ランキングに記録を送信しました。";
     }
   } catch (error) {
     console.error(error);
-    timeState.busy = false;
-    $("error").textContent = "回答を送信できませんでした: " + error.message;
-    $("time-feedback").textContent = "回答を送信できませんでした: " + error.message;
-    $("verify").disabled = false;
-    $("verify").textContent = "確認";
-    $("grid").classList.remove("busy");
+    $("result-rank-status").textContent = "ランキングへの登録に失敗しました: " + error.message;
   }
 }
+
 async function loadRanking() {
   $("ranking-error").textContent = "";
   $("ranking-list").replaceChildren(Object.assign(document.createElement("p"), { className: "empty-ranking", textContent: "読み込み中…" }));
   try {
-    const data = await api("/ranking", { headers: {} });
+    const data = await api("/ranking", { method: "GET" });
     const rows = data.ranking || [];
     if (!rows.length) {
       $("ranking-list").replaceChildren(Object.assign(document.createElement("p"), { className: "empty-ranking", textContent: "まだ記録がありません。" }));
@@ -345,7 +444,7 @@ async function loadRanking() {
 }
 
 $("time-start").onclick = startTimeAttack;
-$("time-quit").onclick = () => { close(); timeModeActive = false; returnToTitle(); };
+$("time-quit").onclick = () => { close(); timeModeActive = false; timeState.running = false; timeState.prefetch = null; returnToTitle(); };
 $("ranking-mode").addEventListener("click", () => { showScreen("ranking-screen"); loadRanking(); });
 $("ranking-refresh").onclick = loadRanking;
 $("result-ranking").onclick = () => { showScreen("ranking-screen"); loadRanking(); };
@@ -358,7 +457,7 @@ $("check").onclick = open;
 $("verify").onclick = verify;
 $("reload").onclick = () => newChallenge();
 $("backdrop").onclick = () => {
-  if (timeModeActive) return; // タイムアタック中は背景クリックで閉じない
+  if (timeModeActive) return;
   close();
 };
 $("again").onclick = () => {
