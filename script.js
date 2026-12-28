@@ -13,6 +13,14 @@ let timeAttackPending = false;
 function showScreen(id) {
   for (const screen of ["title-screen", "time-setup", "ranking-screen", "time-game", "time-result", "gate", "done"])
     $(screen).hidden = screen !== id;
+
+  // メニュー系画面だけに切り替え演出を適用し、ゲーム画面には影響させない。
+  if (["title-screen", "time-setup", "ranking-screen", "time-result"].includes(id)) {
+    const target = $(id);
+    target.classList.remove("screen-enter");
+    void target.offsetWidth;
+    target.classList.add("screen-enter");
+  }
 }
 function returnToTitle() {
   close();
@@ -192,22 +200,28 @@ async function open() {
 
 async function beginTimeAttackFromGate() {
   const check = $("check");
+  const overlay = $("countdown-overlay");
+  const countdownText = $("countdown-text");
   check.className = "check loading";
-  $("status").textContent = "準備中…";
+  $("status").textContent = "";
+  overlay.hidden = false;
+
+  const showCountdown = async text => {
+    countdownText.textContent = text;
+    countdownText.classList.remove("pop");
+    void countdownText.offsetWidth;
+    countdownText.classList.add("pop");
+    await sleep(850);
+  };
+
   try {
-    const loadPromise = categories ? Promise.resolve(categories) : load();
-    const [list] = await Promise.all([
-      loadPromise,
-      (async () => {
-        for (let n = 3; n >= 1; n--) {
-          $("status").textContent = `${n}…`;
-          await sleep(1000);
-        }
-        $("status").textContent = "スタート！";
-        await sleep(350);
-      })()
-    ]);
-    categories = list;
+    // 問題データと最初の問題画像を先に読み込み、準備完了後にカウントダウンする。
+    if (!categories) categories = await load();
+    const firstChallenge = buildChallenge("");
+    await Promise.all(firstChallenge.picks.map(p => preload(p.url)));
+
+    for (let n = 3; n >= 1; n--) await showCountdown(String(n));
+    await showCountdown("START!");
 
     timeAttackPending = false;
     timeState.running = true;
@@ -221,15 +235,16 @@ async function beginTimeAttackFromGate() {
     timeState.prefetch = null;
     timeModeActive = true;
 
+    overlay.hidden = true;
     check.className = "check";
-    $("status").textContent = "";
     showScreen("time-game");
-    showTimeChallenge(buildChallenge(""));
+    showTimeChallenge(firstChallenge);
   } catch (e) {
     console.error(e);
     timeAttackPending = false;
     timeModeActive = false;
     timeState.running = false;
+    overlay.hidden = true;
     check.className = "check";
     $("status").textContent = "開始できませんでした: " + e.message;
   }

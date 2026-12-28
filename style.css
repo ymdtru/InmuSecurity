@@ -1,4 +1,6 @@
 *{box-sizing:border-box;margin:0}
+html{overflow-y:auto;scrollbar-width:none}
+html::-webkit-scrollbar{display:none}
 [hidden]{display:none!important}
 body{font-family:sans-serif;background:#fff;color:#222;min-height:100vh}
 button,input{font:inherit;cursor:pointer;-webkit-tap-highlight-color:transparent}
@@ -26,6 +28,7 @@ main{min-height:100vh;display:flex;flex-direction:column;align-items:center;just
 .primary-button{width:100%;padding:11px;border:0;border-radius:4px;background:#1a73e8;color:#fff;font-weight:bold}
 .primary-button:disabled{background:#9bbce8;cursor:not-allowed}
 .empty-ranking{margin:0;padding:28px 12px;text-align:center;background:#f7f8fa;color:#777;font-size:13px;border-radius:5px;min-height:120px;display:flex;align-items:center;justify-content:center}
+.ranking-list>.empty-ranking{height:100%;min-height:0}
 .anchor{width:302px;height:76px;display:flex;align-items:center;gap:10px;padding:0 10px 0 12px;background:#f9f9f9;border:1px solid #d3d3d3;border-radius:3px;box-shadow:0 0 4px 1px #0001;font-size:14px}
 #label{flex:1;font-size:13px;white-space:nowrap}
 .check{width:28px;height:28px;flex:none;padding:0;background:#fff;border:2px solid #c1c1c1;border-radius:2px;position:relative;transition:border-radius .2s,transform .2s}
@@ -35,7 +38,14 @@ main{min-height:100vh;display:flex;flex-direction:column;align-items:center;just
 .check.ok span{position:absolute;left:6px;top:-4px;width:13px;height:25px;border:solid #009e55;border-width:0 4px 4px 0;transform:rotate(45deg);animation:draw .4s ease-out}
 .brand{display:flex;flex-direction:column;align-items:center;font-size:8px;color:#555;width:60px}
 .brand svg{width:40px;height:40px;display:block}.brand b{font-size:9px;margin-top:2px}
-.status{font-size:12px;color:#d93025;text-align:center;padding:0 16px}
+.status{font-size:12px;color:#d93025;text-align:center;padding:0 16px;min-height:18px}
+/* タイムアタック開始カウントダウン */
+.countdown-overlay{position:fixed;inset:0;z-index:20;display:grid;place-items:center;background:#fff9;pointer-events:none}
+.countdown-text{display:block;min-width:2.5em;text-align:center;font-size:clamp(64px,18vw,112px);font-weight:800;line-height:1;color:#222;font-variant-numeric:tabular-nums;text-shadow:0 2px 10px #00000018}
+.countdown-text.pop{animation:countdownPop .42s cubic-bezier(.2,.8,.2,1) both}
+@keyframes countdownPop{from{opacity:0;transform:scale(1.35)}to{opacity:1;transform:scale(1)}}
+@media(prefers-reduced-motion:reduce){.countdown-text.pop{animation:none}}
+
 .return-title{border:0;background:none;color:#1a73e8;font-size:12px;padding:8px}
 @keyframes spin{to{transform:rotate(360deg)}}
 @keyframes draw{from{clip-path:inset(0 100% 100% 0)}to{clip-path:inset(0)}}
@@ -58,8 +68,11 @@ button:focus-visible{outline:2px solid #1a73e8;outline-offset:2px}
 #popup.center{left:50%;top:50%;transform:translate(-50%,-50%) scale(var(--s,1));transform-origin:center}
 #layer.center #backdrop{background:#fff9}
 #done svg{width:88px;fill:none;stroke:#009e55;stroke-width:6;stroke-dasharray:60;animation:stroke .6s ease-out}
-#done h1{font-size:20px}#done button{border:1px solid #ccc;background:#f9f9f9;border-radius:3px;padding:8px 24px}
+#done h1{font-size:20px}#done button{width:min(220px,80vw);border:1px solid #ccc;background:#f9f9f9;border-radius:3px;padding:8px 24px}
 @keyframes stroke{from{stroke-dashoffset:60}}
+@keyframes screenEnter{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}
+.screen-enter{animation:screenEnter .24s ease-out both}
+@media(prefers-reduced-motion:reduce){.screen-enter{animation:none}}
 @media(prefers-reduced-motion:reduce){#done svg,.check.ok span{animation:none}.tile b{transition:none}}
 #notice{position:fixed;inset:0;z-index:10;display:flex;align-items:center;justify-content:center;background:#fff9}
 #notice[hidden]{display:none!important}
@@ -79,7 +92,8 @@ button:focus-visible{outline:2px solid #1a73e8;outline-offset:2px}
 .time-topline{display:flex;justify-content:space-between;align-items:center;font-size:12px;color:#666;margin-bottom:4px}
 .time-topline .back-button{font-size:12px}
 .time-shell-note{font-size:13px;color:#666;margin-top:12px;line-height:1.6}
-.ranking-list{margin-top:18px;min-height:200px}
+.ranking-list{margin-top:18px;height:260px;min-height:260px;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:none}
+.ranking-list::-webkit-scrollbar{display:none}
 .ranking-row{display:grid;grid-template-columns:42px minmax(0,1fr) auto;gap:8px;align-items:center;padding:11px 8px;border-bottom:1px solid #e5e5e5;font-size:13px}
 .ranking-rank{font-weight:bold;color:#666;text-align:center}
 .ranking-name{overflow-wrap:anywhere}
